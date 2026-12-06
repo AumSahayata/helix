@@ -14,8 +14,10 @@ enum class HomeAction
     OPEN_MUSIC,
     OPEN_POMODORO,
     OPEN_STOPWATCH,
+    OPEN_REMOTE,
+    OPEN_SETTINGS,
 
-    OPEN_PLACEHOLDER
+    OPEN_PLACEHOLDER // not built yet: does nothing
 };
 
 struct MenuItem
@@ -46,7 +48,7 @@ private:
 
     int selectedItem = 0;
 
-    static constexpr int MENU_COUNT = 6;
+    static constexpr int MENU_COUNT = 7;
 
     MenuItem menuItems[MENU_COUNT] =
         {
@@ -54,7 +56,8 @@ private:
             {"Calendar", HomeAction::OPEN_PLACEHOLDER},
             {"Pomodoro", HomeAction::OPEN_POMODORO},
             {"Stopwatch", HomeAction::OPEN_STOPWATCH},
+            {"Remote", HomeAction::OPEN_REMOTE},
             {"Password Key", HomeAction::OPEN_PLACEHOLDER},
-            {"Settings", HomeAction::OPEN_PLACEHOLDER}
+            {"Settings", HomeAction::OPEN_SETTINGS}
         };
 };

@@ -15,6 +15,8 @@
 #include <AudioPlayer.h>
 #include <Settings.h>
 #include <SettingsApp.h>
+#include <BleRemote.h>
+#include <RemoteApp.h>
 #include <Logo.h>
 
 // =========================
@@ -45,6 +47,8 @@ AudioPlayer audioPlayer;
 MusicLibrary musicLibrary(storage);
 Music music(tft, ui, audioPlayer, musicLibrary);
 SettingsApp settingsApp(tft, ui, settings, audioPlayer);
+BleRemote bleRemote;
+RemoteApp remoteApp(tft, ui, bleRemote);
 
 // =========================
 // InputEvents
@@ -120,6 +124,7 @@ void setup()
   pomodoro.begin();
   music.begin();
   settingsApp.begin();
+  remoteApp.begin();
   randomSeed(micros());
 
   startup.finishTask();
@@ -173,9 +178,15 @@ void loop()
       openApp(stopwatch);
       break;
 
-    case HomeAction::OPEN_PLACEHOLDER:
+    case HomeAction::OPEN_REMOTE:
+      openApp(remoteApp);
+      break;
+
+    case HomeAction::OPEN_SETTINGS:
       openApp(settingsApp);
       break;
+
+    case HomeAction::OPEN_PLACEHOLDER:
 
     case HomeAction::NONE:
     default:

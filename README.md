@@ -33,19 +33,28 @@ Rather than replacing a smartphone, Helix is designed as a dedicated companion f
 - ✅ Runtime theme customization
 - ✅ About page
 - ✅ Modular UI and reusable widgets
-- 🚧 Bluetooth integration
+- 🚧 Bluetooth media controller (BLE)
 - 🚧 Battery and power management
-- 🚧 Display brightness control
 
 ## Planned Features
 
-- Bluetooth media controller
+- Bluetooth media controller — control playback and volume on any paired phone, tablet, or computer
 - Calendar
 - To-do list
-- Bluetooth music player
-- Password Key
+- Password Key — type stored credentials into a paired device over BLE
 - Power management
+- Display brightness control (requires a display module with a backlight pin)
 - More to come ...
+
+### Bluetooth Notes
+
+The ESP32-S3 supports **Bluetooth Low Energy (BLE) only** — it has no Bluetooth Classic radio.
+This means Helix **cannot** stream audio to or from Bluetooth headphones/speakers (A2DP).
+
+Helix uses BLE for:
+
+- **HID (keyboard / media keys)** — acting as a wireless media remote or password typer
+- **Custom GATT services** — future companion features (e.g. time sync, notifications)
 
 ## Hardware
 

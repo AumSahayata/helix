@@ -3,158 +3,225 @@
 #include <Adafruit_GFX.h>
 #include <Adafruit_ST7789.h>
 
-#include "esp_sleep.h"
-#include "driver/gpio.h"
+#include <Startup.h>
+#include <Storage.h>
+#include <UI.h>
+#include <HomeMenu.h>
+#include <Input.h>
+#include <Music.h>
+#include <MusicLibrary.h>
+#include <Stopwatch.h>
+#include <Pomodoro.h>
+#include <AudioPlayer.h>
+#include <Settings.h>
+#include <SettingsApp.h>
+#include <Logo.h>
 
 // =========================
-// TFT
+// Display
 // =========================
-
 constexpr int TFT_MOSI = 11;
 constexpr int TFT_SCLK = 12;
-constexpr int TFT_CS   = 6;
-constexpr int TFT_DC   = 5;
-constexpr int TFT_RST  = 4;
+constexpr int TFT_CS = 6;
+constexpr int TFT_DC = 5;
+constexpr int TFT_RST = 4;
+constexpr int SD_MISO = 13;
 
-// =========================
-// Buttons
-// =========================
-
-constexpr gpio_num_t SLEEP_BUTTON = GPIO_NUM_1; // UP
-constexpr gpio_num_t WAKE_BUTTON  = GPIO_NUM_2; // DOWN
+constexpr uint8_t STARTUP_TASKS = 4;
 
 SPIClass spi(FSPI);
+Storage storage(spi, 10);
+Settings settings;
+Adafruit_ST7789 tft(TFT_CS, TFT_DC, TFT_RST);
 
-Adafruit_ST7789 tft(
-    TFT_CS,
-    TFT_DC,
-    TFT_RST);
+Startup startup(tft);
+UI ui(tft);
+HomeMenu homeMenu(tft, ui);
+
+// Create app objects
+Stopwatch stopwatch(tft, ui);
+Pomodoro pomodoro(tft, ui);
+AudioPlayer audioPlayer;
+MusicLibrary musicLibrary(storage);
+Music music(tft, ui, audioPlayer, musicLibrary);
+SettingsApp settingsApp(tft, ui, settings, audioPlayer);
+
+// =========================
+// InputEvents
+// =========================
+constexpr int BTN_UP = 1;
+constexpr int BTN_DOWN = 2;
+constexpr int BTN_SELECT = 15;
+constexpr int BTN_BACK = 21;
+
+Input input(
+    BTN_UP,
+    BTN_DOWN,
+    BTN_SELECT,
+    BTN_BACK);
+
+App *currentApp = nullptr;
+
+bool controlHintsVisible = false;
+uint32_t controlHintsShownAt = 0;
+
+void goHome()
+{
+  currentApp = nullptr;
+  homeMenu.draw();
+}
+
+void openApp(App &app)
+{
+  currentApp = &app;
+  currentApp->onEnter();
+  currentApp->draw();
+}
 
 // =========================
 // Setup
 // =========================
-
 void setup()
 {
-    Serial.begin(115200);
-    delay(500);
+  Serial.begin(115200);
 
-    // Buttons
-    pinMode(SLEEP_BUTTON, INPUT_PULLUP);
-    pinMode(WAKE_BUTTON, INPUT_PULLUP);
+  // Display
+  tft.init(240, 320);
+  tft.setRotation(0);
 
-    // SPI
-    spi.begin(
-        TFT_SCLK,
-        -1,
-        TFT_MOSI);
+  startup.begin(STARTUP_TASKS);
 
-    // Display
-    tft.init(240, 320);
-    tft.setRotation(0);
+  input.begin();
 
-    // Draw test screen
-    tft.fillScreen(ST77XX_BLACK);
+  spi.begin(
+      TFT_SCLK,
+      SD_MISO,
+      TFT_MOSI);
 
-    tft.setTextColor(ST77XX_WHITE);
-    tft.setTextSize(2);
+  startup.startTask("Storage");
+  storage.begin();
+  startup.finishTask();
+  startup.tick();
 
-    tft.setCursor(20, 80);
-    tft.println("HELIX SLEEP TEST");
+  startup.startTask("Settings");
+  settings.load();
+  Theme::set(settings.getTheme());
+  startup.finishTask();
+  startup.tick();
 
-    tft.setCursor(20, 120);
-    tft.println("UP  = Sleep");
+  startup.startTask("Audio");
+  audioPlayer.begin();
+  audioPlayer.setVolume(settings.getVolume());
+  startup.finishTask();
+  startup.tick();
 
-    tft.setCursor(20, 150);
-    tft.println("DOWN = Wake");
+  startup.startTask("Applications");
+  stopwatch.begin();
+  pomodoro.begin();
+  music.begin();
+  settingsApp.begin();
+  randomSeed(micros());
 
-    tft.setCursor(20, 200);
-    tft.println("Display is ON");
+  startup.finishTask();
+  startup.tick();
 
-    Serial.println();
-    Serial.println("=== ESP32-S3 TFT Light Sleep Test ===");
+  startup.complete();
+  while (!startup.isFinished())
+  {
+    startup.tick();
+    delay(1);
+  }
 
-    esp_sleep_wakeup_cause_t cause =
-        esp_sleep_get_wakeup_cause();
-
-    if (cause == ESP_SLEEP_WAKEUP_GPIO)
-    {
-        Serial.println("Woke from GPIO wakeup.");
-    }
-    else
-    {
-        Serial.println("Normal boot.");
-    }
-
-    Serial.println("Press UP to sleep.");
-
-    // Make sure wake button is released.
-    while (digitalRead(WAKE_BUTTON) == LOW)
-    {
-        delay(10);
-    }
+  homeMenu.draw();
 }
 
 // =========================
-// Loop
+// Main Loop
 // =========================
-
 void loop()
 {
-    if (digitalRead(SLEEP_BUTTON) == LOW)
+  InputEvent event = input.getEvent();
+
+  if (controlHintsVisible &&
+      millis() - controlHintsShownAt >= 2000)
+  {
+    controlHintsVisible = false;
+
+    if (currentApp != nullptr)
     {
-        delay(30);
+      currentApp->draw();
+    }
+  }
 
-        if (digitalRead(SLEEP_BUTTON) == LOW)
-        {
-            Serial.println();
-            Serial.println("Preparing for sleep...");
+  audioPlayer.update();
 
-            // Wait for UP to be released.
-            while (digitalRead(SLEEP_BUTTON) == LOW)
-            {
-                delay(10);
-            }
+  if (currentApp == nullptr)
+  {
+    HomeAction action = homeMenu.handleInput(event);
 
-            delay(100);
+    switch (action)
+    {
+    case HomeAction::OPEN_MUSIC:
+      openApp(music);
+      break;
 
-            Serial.println("Turning display OFF.");
+    case HomeAction::OPEN_POMODORO:
+      openApp(pomodoro);
+      break;
 
-            // Turn off the ST7789 controller.
-            tft.enableDisplay(false);
+    case HomeAction::OPEN_STOPWATCH:
+      openApp(stopwatch);
+      break;
 
-            Serial.println("Configuring DOWN button as wake source.");
+    case HomeAction::OPEN_PLACEHOLDER:
+      openApp(settingsApp);
+      break;
 
-            gpio_wakeup_enable(
-                WAKE_BUTTON,
-                GPIO_INTR_LOW_LEVEL);
-
-            esp_sleep_enable_gpio_wakeup();
-
-            Serial.println("Sleeping.");
-            Serial.println("Press DOWN to wake.");
-
-            esp_light_sleep_start();
-
-            // Execution resumes here after wake.
-            Serial.println();
-            Serial.println("Woke up!");
-
-            // Turn the ST7789 controller back on.
-            tft.enableDisplay(true);
-
-            Serial.println("Display ON.");
-
-            // Wait for DOWN to be released.
-            while (digitalRead(WAKE_BUTTON) == LOW)
-            {
-                delay(10);
-            }
-
-            Serial.println("Wake button released.");
-            Serial.println("Press UP to sleep again.");
-        }
+    case HomeAction::NONE:
+    default:
+      break;
     }
 
-    delay(10);
+    return;
+  }
+
+  currentApp->update();
+
+  if (event == InputEvent::BACK_HOLD ||
+      event == InputEvent::BACK_REPEAT)
+  {
+    size_t hintCount = 0;
+
+    const ControlHint *hints =
+        currentApp->getControlHints(hintCount);
+
+    if (hints != nullptr && hintCount > 0)
+    {
+      if (!controlHintsVisible)
+      {
+        ui.drawControlHints(hints, hintCount, currentApp->getControlHintsPosition());
+        controlHintsVisible = true;
+      }
+
+      controlHintsShownAt = millis();
+    }
+
+    return;
+  }
+  // Hint overlay is modal.
+  if (controlHintsVisible)
+  {
+    if (event != InputEvent::NONE)
+    {
+      return;
+    }
+  }
+
+  bool handled = currentApp->handleInput(event);
+
+  if (!handled && event == InputEvent::BACK_PRESS)
+  {
+    currentApp->onExit();
+    goHome();
+  }
 }
